@@ -17,6 +17,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import os
 import shutil
+import filecmp
 import json
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -49,11 +50,13 @@ STRINGS = {
         "clips_indexed":      "Clips indexed in OCF: {}",
         "no_clips":           "⚠ No clips found in '{}' folders inside the OCF.",
         "renaming":           "  → Renaming: {} → {}",
-        "already_exists":     "  ↷ Already exists: {}",
+        "already_exists":     "  ↷ Unchanged: {}",
+        "updated":            "  ⟳ Updated (newer version): {} → {}/",
+        "clf_missing":        "  ⚠ CLF not found next to the AMF: {}  (referenced by {})",
         "copied":             "  ✓ {} → {}/",
         "copy_error":         "  ✗ Error copying {}: {}",
         "no_clip_for":        "  ? No clip found for: {}",
-        "copy_summary":       "✓ Copied: {}  ↷ Already existed: {}  ? No clip: {}  ✗ Errors: {}",
+        "copy_summary":       "✓ Copied: {}  ⟳ Updated: {}  ↷ Unchanged: {}  ? No clip: {}  ✗ Errors: {}",
         "copy_next":          "Now go to Resolve: Color → Automatically Link AMF → All Clips",
         "searching_delete":   "Searching .amf and .clf in '{}' folders and subfolders...",
         "deleted":            "  ✓ Deleted: {}",
@@ -91,11 +94,13 @@ STRINGS = {
         "clips_indexed":      "Clips indexados en OCF: {}",
         "no_clips":           "⚠ No se encontraron clips en carpetas '{}' dentro del OCF.",
         "renaming":           "  → Renombrando: {} → {}",
-        "already_exists":     "  ↷ Ya existe: {}",
+        "already_exists":     "  ↷ Sin cambios: {}",
+        "updated":            "  ⟳ Actualizado (versión nueva): {} → {}/",
+        "clf_missing":        "  ⚠ CLF no encontrado junto al AMF: {}  (referenciado por {})",
         "copied":             "  ✓ {} → {}/",
         "copy_error":         "  ✗ Error copiando {}: {}",
         "no_clip_for":        "  ? Sin clip para: {}",
-        "copy_summary":       "✓ Copiados: {}  ↷ Ya existían: {}  ? Sin clip: {}  ✗ Errores: {}",
+        "copy_summary":       "✓ Copiados: {}  ⟳ Actualizados: {}  ↷ Sin cambios: {}  ? Sin clip: {}  ✗ Errores: {}",
         "copy_next":          "Ahora ve a Resolve: Color → Automatically Link AMF → All Clips",
         "searching_delete":   "Buscando .amf y .clf en carpetas '{}' y subcarpetas...",
         "deleted":            "  ✓ Borrado: {}",
@@ -237,7 +242,7 @@ def copy_amfs_to_ocf(amf_folder, ocf_root, target_folder_name, prefix_chars, log
         log_func(s["no_clips"].format(target_folder_name), "WARN")
         return
 
-    copied, skipped, not_found, errors = 0, 0, 0, 0
+    copied, updated, skipped, not_found, errors = 0, 0, 0, 0, 0
 
     for amf_path, clip_name, clfs in amf_list:
         key = clip_name.lower()
@@ -277,94 +282,108 @@ def copy_amfs_to_ocf(amf_folder, ocf_root, target_folder_name, prefix_chars, log
         if dest_amf_name != amf_path.name:
             log_func(s["renaming"].format(amf_path.name, dest_amf_name))
 
-        if dst_amf.exists():
-            log_func(s["already_exists"].format(dest_amf_name))
-            skipped += 1
-        else:
-            try:
-                # Leer el contenido del AMF
-                amf_content = amf_path.read_text(encoding="utf-8", errors="replace")
+        try:
+            # Leer el contenido del AMF
+            amf_content = amf_path.read_text(encoding="utf-8", errors="replace")
 
-                # Si hay prefix match, actualizar el XML del AMF:
-                # 1. clipName → nombre completo del clip
-                # 2. file dentro de clipId → nombre completo + extensión original
-                # 3. referencias a CLFs específicos del clip → nuevo nombre
-                if match_type == "prefix" and full_clip_name:
-                    import re
-                    # Encontrar extensión real del archivo de cámara en el OCF
-                    real_ext = ""
-                    for fname in os.listdir(str(dest_folder)):
-                        if Path(fname).stem.lower() == full_clip_name.lower():
-                            real_ext = Path(fname).suffix
-                            break
+            # Si hay prefix match, actualizar el XML del AMF:
+            # 1. clipName → nombre completo del clip
+            # 2. file dentro de clipId → nombre completo + extensión original
+            # 3. referencias a CLFs específicos del clip → nuevo nombre
+            if match_type == "prefix" and full_clip_name:
+                import re
+                # Encontrar extensión real del archivo de cámara en el OCF
+                real_ext = ""
+                for fname in os.listdir(str(dest_folder)):
+                    if Path(fname).stem.lower() == full_clip_name.lower():
+                        real_ext = Path(fname).suffix
+                        break
 
-                    # 1. Actualizar <aces:clipName>
-                    amf_content = re.sub(
-                        r'(<[^:>]+:clipName[^>]*>)[^<]*(</[^:>]+:clipName>)',
-                        rf'\g<1>{full_clip_name}\2',
-                        amf_content)
+                # 1. Actualizar <aces:clipName>
+                amf_content = re.sub(
+                    r'(<[^:>]+:clipName[^>]*>)[^<]*(</[^:>]+:clipName>)',
+                    rf'\g<1>{full_clip_name}\2',
+                    amf_content)
 
-                    # 2. Actualizar <aces:file> SOLO dentro de <aces:clipId>
-                    def replace_clipid(m):
-                        block = m.group(0)
-                        return re.sub(
-                            r'(<[^:>]+:file[^>]*>)[^<]*(</[^:>]+:file>)',
-                            rf'\g<1>{full_clip_name}{real_ext}\2',
-                            block)
-                    amf_content = re.sub(
-                        r'<[^:>]+:clipId[^>]*>.*?</[^:>]+:clipId>',
-                        replace_clipid,
-                        amf_content,
-                        flags=re.DOTALL)
+                # 2. Actualizar <aces:file> SOLO dentro de <aces:clipId>
+                def replace_clipid(m):
+                    block = m.group(0)
+                    return re.sub(
+                        r'(<[^:>]+:file[^>]*>)[^<]*(</[^:>]+:file>)',
+                        rf'\g<1>{full_clip_name}{real_ext}\2',
+                        block)
+                amf_content = re.sub(
+                    r'<[^:>]+:clipId[^>]*>.*?</[^:>]+:clipId>',
+                    replace_clipid,
+                    amf_content,
+                    flags=re.DOTALL)
 
-                    # 3. Actualizar referencias a CLFs del clip en lookTransforms
-                    # Solo los que empiezan por el prefijo corto (no la show LUT)
-                    clfs_in_xml = re.findall(
-                        r'<[^:>]+:file[^>]*>([^<]+)</[^:>]+:file>', amf_content)
-                    for clf_ref in set(clfs_in_xml):
-                        clf_ref_s = clf_ref.strip()
-                        stem = Path(clf_ref_s).stem
-                        ext  = Path(clf_ref_s).suffix
-                        if stem.lower().startswith(key[:prefix_chars]) and ext.lower() == ".clf":
-                            clf_new     = full_clip_name + stem[prefix_chars:] + ext
-                            amf_content = amf_content.replace(clf_ref_s, clf_new)
+                # 3. Actualizar referencias a CLFs del clip en lookTransforms
+                # Solo los que empiezan por el prefijo corto (no la show LUT)
+                clfs_in_xml = re.findall(
+                    r'<[^:>]+:file[^>]*>([^<]+)</[^:>]+:file>', amf_content)
+                for clf_ref in set(clfs_in_xml):
+                    clf_ref_s = clf_ref.strip()
+                    stem = Path(clf_ref_s).stem
+                    ext  = Path(clf_ref_s).suffix
+                    if stem.lower().startswith(key[:prefix_chars]) and ext.lower() == ".clf":
+                        clf_new     = full_clip_name + stem[prefix_chars:] + ext
+                        amf_content = amf_content.replace(clf_ref_s, clf_new)
 
+            suffix = " [prefix→full name]" if match_type == "prefix" else ""
+            if dst_amf.exists():
+                old = dst_amf.read_text(encoding="utf-8", errors="replace")
+                if old == amf_content:
+                    log_func(s["already_exists"].format(dest_amf_name))
+                    skipped += 1
+                else:
+                    dst_amf.write_text(amf_content, encoding="utf-8")
+                    log_func(s["updated"].format(dest_amf_name, dest_folder.name) + suffix)
+                    updated += 1
+            else:
                 dst_amf.write_text(amf_content, encoding="utf-8")
-                suffix = " [prefix→full name]" if match_type == "prefix" else ""
                 log_func(s["copied"].format(dest_amf_name, dest_folder.name) + suffix)
                 copied += 1
-            except Exception as e:
-                log_func(s["copy_error"].format(dest_amf_name, e), "ERROR")
-                errors += 1
+        except Exception as e:
+            log_func(s["copy_error"].format(dest_amf_name, e), "ERROR")
+            errors += 1
 
         # Copiar CLFs con nombre correcto
         for clf_name in clfs:
             clf_src = amf_path.parent / clf_name
-            if clf_src.exists():
-                # Solo renombrar el CLF si comparte el mismo prefijo que el AMF
-                # (es un CLF específico del clip, no una show LUT compartida)
-                clf_stem = Path(clf_name).stem
-                if match_type == "prefix" and full_clip_name and clf_stem.lower().startswith(key[:prefix_chars]):
-                    # CLF específico del clip — renombrar preservando sufijo
-                    clf_ext       = Path(clf_name).suffix
-                    clf_suffix    = clf_stem[prefix_chars:]
-                    clf_dest_name = full_clip_name + clf_suffix + clf_ext
-                else:
-                    # Show LUT u otro CLF con nombre independiente — copiar tal cual
-                    clf_dest_name = clf_name
+            if not clf_src.exists():
+                log_func(s["clf_missing"].format(clf_name, amf_path.name), "WARN")
+                continue
+            # Solo renombrar el CLF si comparte el mismo prefijo que el AMF
+            # (es un CLF específico del clip, no una show LUT compartida)
+            clf_stem = Path(clf_name).stem
+            if match_type == "prefix" and full_clip_name and clf_stem.lower().startswith(key[:prefix_chars]):
+                clf_ext       = Path(clf_name).suffix
+                clf_suffix    = clf_stem[prefix_chars:]
+                clf_dest_name = full_clip_name + clf_suffix + clf_ext
+            else:
+                # Show LUT u otro CLF con nombre independiente — copiar tal cual
+                clf_dest_name = clf_name
 
-                dst_clf = dest_folder / clf_dest_name
-                if not dst_clf.exists():
-                    try:
-                        shutil.copy2(str(clf_src), str(dst_clf))
-                        if clf_dest_name != clf_name:
-                            log_func(s["renaming"].format(clf_name, clf_dest_name))
-                        log_func(s["copied"].format(clf_dest_name, dest_folder.name))
-                    except Exception as e:
-                        log_func(s["copy_error"].format(clf_dest_name, e), "ERROR")
+            dst_clf = dest_folder / clf_dest_name
+            try:
+                if dst_clf.exists():
+                    if filecmp.cmp(str(clf_src), str(dst_clf), shallow=False):
+                        continue  # idéntico, nada que hacer
+                    shutil.copy2(str(clf_src), str(dst_clf))
+                    log_func(s["updated"].format(clf_dest_name, dest_folder.name))
+                    updated += 1
+                else:
+                    shutil.copy2(str(clf_src), str(dst_clf))
+                    if clf_dest_name != clf_name:
+                        log_func(s["renaming"].format(clf_name, clf_dest_name))
+                    log_func(s["copied"].format(clf_dest_name, dest_folder.name))
+            except Exception as e:
+                log_func(s["copy_error"].format(clf_dest_name, e), "ERROR")
+                errors += 1
 
     log_func("─" * 50)
-    log_func(s["copy_summary"].format(copied, skipped, not_found, errors))
+    log_func(s["copy_summary"].format(copied, updated, skipped, not_found, errors))
     log_func(s["copy_next"])
 
 def delete_amfs_from_ocf(ocf_root, target_folder_name, log_func, s):
