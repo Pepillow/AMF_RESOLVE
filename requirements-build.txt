@@ -1,0 +1,3 @@
+Pillow
+py2app; sys_platform == "darwin"
+pyinstaller; sys_platform == "win32"

@@ -1,0 +1,11 @@
+build/
+dist/
+*.spec
+__pycache__/
+*.pyc
+.venv/
+amf_env/
+.DS_Store
+# generated icons (regenerated from assets/logo.png)
+assets/AMF_Manager.icns
+assets/AMF_Manager.ico
