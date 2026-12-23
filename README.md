@@ -2,16 +2,15 @@
 
 **Autor / Author:** Edu Pepillow · [@Edu_Pepillow](https://instagram.com/Edu_Pepillow)
 
-Herramientas para llevar los AMF (ACES Metadata Files) de rodaje (Pomfort Livegrade, Silverstack…) o de Resolve a clips en DaVinci Resolve, replicando el look de set: CDL, LUT/LMT y secundarias (Hue vs Hue, etc.).
+Herramienta para llevar los AMF (ACES Metadata Files) de rodaje (Pomfort Livegrade, Silverstack…) o de Resolve a clips en DaVinci Resolve, replicando el look de set: CDL, LUT/LMT y secundarias (Hue vs Hue, etc.).
 
-Tools to bring on-set AMFs (Livegrade, Silverstack…) or Resolve AMFs into DaVinci Resolve clips, keeping the on-set look: CDL, LUT/LMT and secondaries.
+Tool to bring on-set AMFs (Livegrade, Silverstack…) or Resolve AMFs into DaVinci Resolve clips, keeping the on-set look: CDL, LUT/LMT and secondaries.
 
 ## Contenido / Contents
 
 | Carpeta | Qué es |
 |---|---|
 | `src/AMF_Manager.py` | **AMF Manager** — app con GUI (EN/ES) para macOS y Windows |
-| `lua/AutoLoadAMF.lua` | Script de Resolve que aplica CDL + LUT desde los AMF ([docs](docs/AutoLoadAMF.md)) |
 | `setup.py` | Build macOS (py2app) |
 | `.github/workflows/build.yml` | Build automático macOS + Windows |
 
@@ -59,7 +58,3 @@ Ejecutar sin compilar / Run from source: `python3 src/AMF_Manager.py` (Python 3.
 ## Icono / Icon
 
 Coloca un PNG 1024×1024 con transparencia en `assets/logo.png`; el build genera `.icns` y `.ico`. Sin él, se compila con el icono por defecto.
-
-## AutoLoadAMF.lua
-
-Ver [docs/AutoLoadAMF.md](docs/AutoLoadAMF.md). Requiere además `two_nodes_empty.drx` en la raíz de la carpeta LUT de Resolve (añádelo a `lua/`).

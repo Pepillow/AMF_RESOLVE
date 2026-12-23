@@ -14,7 +14,7 @@ OPTIONS = {
         "CFBundleIdentifier": "com.edupepillow.amfmanager",
         "CFBundleVersion": "1.0.0",
         "CFBundleShortVersionString": "1.0.0",
-        "NSHumanReadableCopyright": "© 2026 Edu Pepillow",
+        "NSHumanReadableCopyright": "© Edu Pepillow 2027",
         "NSHighResolutionCapable": True,
     },
 }
